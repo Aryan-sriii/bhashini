@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document Processing</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        #output { margin-top: 20px; white-space: pre-wrap; border: 1px solid #ccc; padding: 10px; }
+        #loading { display: none; color: blue; }
+        .error { color: red; }
+        button { margin: 5px; }
+        input { margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Document Processor</h1>
+    <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg">
+    <br><br>
+    <label for="targetLang">Target Language Code (e.g., hi, en, ta):</label>
+    <input type="text" id="targetLang" value="en">
+    <br><br>
+    <button onclick="processFile()">Process File</button>
+    <br><br>
+    <label for="question">Ask a question about the summary:</label>
+    <input type="text" id="question">
+    <button onclick="askQuestion()">Submit Question</button>
+    <p id="loading">Processing...</p>
+    <pre id="output"></pre>
+
+    <script>
+        const API_BASE_URL = '';
+
+        async function processFile() {
+            const fileInput = document.getElementById("fileInput");
+            const targetLang = document.getElementById("targetLang").value.trim();
+            const output = document.getElementById("output");
+            const loading = document.getElementById("loading");
+
+            if (!fileInput.files[0]) {
+                output.textContent = "Please select a file.";
+                output.classList.add('error');
+                return;
+            }
+
+            loading.style.display = "block";
+            output.textContent = "Extracting text...\n";
+            output.classList.remove('error');
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+            formData.append("language", targetLang);
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/process`, {
+                    method: "POST",
+                    body: formData
+                });
+                const result = await response.json();
+                if (result.success) {
+                    output.textContent += `Source language detected: ${result.sourceLang}\n`;
+                    output.textContent += `Summarizing...\n`;
+                    if (targetLang !== result.sourceLang) {
+                        output.textContent += `Translating summary...\n`;
+                    }
+                    output.textContent += `\nSummary:\n${result.summary}`;
+                } else {
+                    output.textContent += `\nError: ${result.error}`;
+                    output.classList.add('error');
+                }
+            } catch (error) {
+                output.textContent += `\nError: ${error.message}`;
+                output.classList.add('error');
+            } finally {
+                loading.style.display = "none";
+            }
+        }
+
+        async function askQuestion() {
+            const question = document.getElementById("question").value.trim();
+            const output = document.getElementById("output");
+            const loading = document.getElementById("loading");
+
+            if (!question) {
+                output.textContent += "\nPlease enter a question.";
+                output.classList.add('error');
+                return;
+            }
+
+            loading.style.display = "block";
+            output.classList.remove('error');
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/ask`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ question })
+                });
+                const result = await response.json();
+                if (result.success) {
+                    output.textContent += `\n\nQuestion: ${question}\nAnswer: ${result.answer}`;
+                } else {
+                    output.textContent += `\nError: ${result.error}`;
+                    output.classList.add('error');
+                }
+            } catch (error) {
+                output.textContent += `\nError: ${error.message}`;
+                output.classList.add('error');
+            } finally {
+                loading.style.display = "none";
+            }
+        }
+    </script>
+</body>
+</html>

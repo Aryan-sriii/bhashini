@@ -1,0 +1,14 @@
+{
+  "type": "module",
+  "dependencies": {
+    "@azure/identity": "latest",
+    "axios": "latest",
+    "cors": "latest",
+    "dotenv": "latest",
+    "express": "latest",
+    "express-fileupload": "latest",
+    "ngrok": "latest",
+    "openai": "latest",
+    "uuid": "latest"
+  }
+}
