@@ -1,0 +1,294 @@
+import axios from 'axios';
+import { promises as fs } from 'fs';
+import { Buffer } from 'buffer';
+
+// Configuration
+const BHASHINI_ALD_URL = 'https://dhruva-api.bhashini.gov.in/services/inference/audiolangdetection';
+const BHASHINI_PIPELINE_URL = 'https://dhruva-api.bhashini.gov.in/services/inference/pipeline';
+const BHASHINI_API_KEY = 'y2WxFt5E0WUR2xXpTYp7wGich5vuicaR4sjutFe81XHHaKasuHTokMrrE4va4b1F';
+const AUDIO_URL = 'https://drive.google.com/uc?id=1o2qO_ORvuv1bnd7aJ8f9-8jDjl7eYRsH&export=download';
+const DEFAULT_LANGUAGE = 'en';
+
+// Service IDs for Bhashini APIs
+const ALD_SERVICE_ID = 'bhashini/iitmandi/audio-lang-detection/gpu';
+const ASR_SERVICE_ID = 'ai4bharat/conformer-multilingual-indic-gpu--t4';
+const NMT_SERVICE_ID = 'ai4bharat/indictrans-v2-all-gpu--t4';
+const TTS_SERVICE_ID = 'Bhashini/IITM/TTS';
+
+// Gemini API Configuration
+const GEMINI_API_KEY = 'AIzaSyA8p33RQrzxnTd8mPHdgU2afRqWLr5qNgc';
+const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+
+// Function to detect language using Bhashini ALD
+async function detectLanguage(audioUrl) {
+    const aldPayload = {
+        config: {
+            serviceId: ALD_SERVICE_ID
+        },
+        audio: [
+            {
+                audioUri: audioUrl
+            }
+        ]
+    };
+
+    try {
+        console.log(`Calling ALD API at ${BHASHINI_ALD_URL}`);
+        console.log('ALD Payload:', JSON.stringify(aldPayload, null, 2));
+        const response = await axios.post(BHASHINI_ALD_URL, aldPayload, {
+            headers: {
+                'Authorization': BHASHINI_API_KEY,
+                'Content-Type': 'application/json'
+            }
+        });
+        console.log('ALD Response:', JSON.stringify(response.data, null, 2));
+        if (!response.data.output || !response.data.output[0]?.langPrediction[0]?.langCode) {
+            throw new Error('Unexpected ALD response structure: ' + JSON.stringify(response.data));
+        }
+        return response.data.output[0].langPrediction[0].langCode;
+    } catch (error) {
+        console.error('Error in ALD:', {
+            message: error.message,
+            status: error.response?.status,
+            data: error.response?.data
+        });
+        throw error;
+    }
+}
+
+// Function to transcribe audio using Bhashini ASR
+async function transcribeAudio(audioUrl, sourceLanguage) {
+    const asrPayload = {
+        pipelineTasks: [{
+            taskType: 'asr',
+            config: {
+                language: {
+                    sourceLanguage: sourceLanguage
+                },
+           //     serviceId: ASR_SERVICE_ID,
+                audioFormat: 'wav',
+                samplingRate: 16000
+            }
+        }],
+        inputData: {
+            audio: [{
+                audioUri: audioUrl
+            }]
+        }
+    };
+
+    try {
+        console.log('ASR Payload:', JSON.stringify(asrPayload, null, 2));
+        const response = await axios.post(BHASHINI_PIPELINE_URL, asrPayload, {
+            headers: {
+                'Authorization': BHASHINI_API_KEY,
+                'Content-Type': 'application/json'
+            }
+        });
+        console.log('ASR Response:', JSON.stringify(response.data, null, 2));
+        return response.data.pipelineResponse[0].output[0].source;
+    } catch (error) {
+        console.error('Error in ASR:', {
+            message: error.message,
+            status: error.response?.status,
+            data: error.response?.data
+        });
+        throw error;
+    }
+}
+
+// Function to translate text using Bhashini NMT
+async function translateText(text, sourceLanguage, targetLanguage) {
+    const nmtPayload = {
+        pipelineTasks: [{
+            taskType: 'translation',
+            config: {
+                language: {
+                    sourceLanguage: sourceLanguage,
+                    targetLanguage: targetLanguage
+                },
+                serviceId: NMT_SERVICE_ID
+            }
+        }],
+        inputData: {
+            input: [{
+                source: text
+            }]
+        }
+    };
+
+    try {
+        console.log('NMT Payload:', JSON.stringify(nmtPayload, null, 2));
+        const response = await axios.post(BHASHINI_PIPELINE_URL, nmtPayload, {
+            headers: {
+                'Authorization': BHASHINI_API_KEY,
+                'Content-Type': 'application/json'
+            }
+        });
+        console.log('NMT Response:', JSON.stringify(response.data, null, 2));
+        return response.data.pipelineResponse[0].output[0].target;
+    } catch (error) {
+        console.error('Error in NMT:', {
+            message: error.message,
+            status: error.response?.status,
+            data: error.response?.data
+        });
+        throw error;
+    }
+}
+
+// Function to generate response using Gemini API
+async function generateResponse(text) {
+    try {
+        console.log('Gemini API Input:', text);
+        const response = await axios.post(
+            GEMINI_API_URL,
+            {
+                contents: [
+                    {
+                        parts: [
+                            { text: 'You are a helpful legal assistant specializing in Indian law. Provide accurate, concise, and empathetic answers. ' },
+                            { text: text }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    maxOutputTokens: 4096,
+                    temperature: 1,
+                    topP: 1
+                }
+            },
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-goog-api-key': GEMINI_API_KEY
+                }
+            }
+        );
+        console.log('Gemini API Response:', JSON.stringify(response.data, null, 2));
+        const responseText = response.data.candidates[0].content.parts[0].text;
+        return responseText.trim();
+    } catch (error) {
+        console.error('Error in Gemini API:', {
+            message: error.message,
+            status: error.response?.status,
+            data: error.response?.data
+        });
+        throw error;
+    }
+}
+
+// Function to convert text to speech using Bhashini TTS
+async function textToSpeech(text, targetLanguage) {
+    const trimmedText = text.length > 100 ? text.substring(0, 600) + '...' : text;
+    const ttsPayload = {
+        pipelineTasks: [{
+            taskType: 'tts',
+            config: {
+                language: {
+                    sourceLanguage: targetLanguage
+                },
+                serviceId: TTS_SERVICE_ID,
+                gender: 'female',
+                samplingRate: 8000
+            }
+        }],
+        inputData: {
+            input: [{
+                source: trimmedText
+            }]
+        }
+    };
+
+    try {
+        console.log('TTS Payload:', JSON.stringify(ttsPayload, null, 2));
+        const response = await axios.post(BHASHINI_PIPELINE_URL, ttsPayload, {
+            headers: {
+                'Authorization': BHASHINI_API_KEY,
+                'Content-Type': 'application/json'
+            }
+        });
+        console.log('TTS Response:', JSON.stringify(response.data, null, 2));
+        return response.data.pipelineResponse[0].audio[0].audioContent;
+    } catch (error) {
+        console.error('Error in TTS:', {
+            message: error.message,
+            status: error.response?.status,
+            data: error.response?.data
+        });
+        throw error;
+    }
+}
+
+// Function to decode Base64 audio and save to file
+async function saveAudioFromBase64(base64Audio, outputPath) {
+    try {
+        const audioBuffer = Buffer.from(base64Audio, 'base64');
+        await fs.writeFile(outputPath, audioBuffer);
+        console.log(`Audio saved to ${outputPath}`);
+    } catch (error) {
+        console.error('Error saving audio:', error.message);
+        throw error;
+    }
+}
+
+// Main function to run the call bot
+export async function main() {
+    try {
+        // Step 1: Detect language
+        console.log('Detecting language...');
+        let sourceLanguage = DEFAULT_LANGUAGE;
+        try {
+            sourceLanguage = await detectLanguage(AUDIO_URL);
+            console.log(`Detected language: ${sourceLanguage}`);
+        } catch (error) {
+            console.log(`ALD failed, using default language: ${sourceLanguage}`);
+        }
+
+        // Step 2: Transcribe audio
+        console.log('Transcribing audio...');
+        const transcribedText = await transcribeAudio(AUDIO_URL, sourceLanguage);
+        console.log(`Transcribed text: ${transcribedText}`);
+
+        // Step 3: Translate to English for Gemini (if sourceLanguage is not English)
+        let inputForGemini = transcribedText;
+        if (sourceLanguage !== 'en') {
+            console.log('Translating to English...');
+            inputForGemini = await translateText(transcribedText, sourceLanguage, 'en');
+            console.log(`Translated to English: ${inputForGemini}`);
+        }
+
+        // Step 4: Generate response using Gemini API
+        console.log('Generating response...');
+        const geminiResponse = await generateResponse(inputForGemini);
+        console.log(`Gemini response: ${geminiResponse}`);
+
+        // Step 5: Translate response back to source language (if needed)
+        let finalResponse = geminiResponse;
+        if (sourceLanguage !== 'en') {
+            console.log(`Translating response to: ${sourceLanguage}`);
+            finalResponse = await translateText(geminiResponse, 'en', sourceLanguage);
+            console.log(`Translated response: ${finalResponse}`);
+        }
+
+        // Step 6: Convert response to speech
+        console.log('Converting response to speech...');
+        const base64Audio = await textToSpeech(finalResponse, sourceLanguage);
+
+        // Step 7: Decode and save audio
+        console.log('Saving audio response...');
+        await saveAudioFromBase64(base64Audio, 'output_audio.wav');
+
+        console.log('Call bot process completed successfully!');
+    } catch (error) {
+        console.error('Error in call bot:', {
+            message: error.message,
+            stack: error.stack
+        });
+    }
+}
+
+// Run the bot
+main().catch((err) => {
+    console.error("The sample encountered an error:", err);
+});
